@@ -38,3 +38,16 @@ export interface Invite {
   code: string
   expires_in: number
 }
+
+export interface CheckItem {
+  id: string
+  label: string
+  ok: boolean
+  status: number
+  detail: string
+}
+
+export interface CheckResult {
+  summary: string
+  checks: CheckItem[]
+}

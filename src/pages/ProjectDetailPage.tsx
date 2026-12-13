@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { ArrowLeft, Copy, ExternalLink } from 'lucide-react'
 import { useAuth } from '../lib/session'
-import type { AuditEntry, BuildType, ClientUser, Invite, Project } from '../lib/types'
+import type { AuditEntry, BuildType, CheckResult, ClientUser, Invite, Project } from '../lib/types'
 import { BUILD_TYPES, MODULES, moduleAllowed } from '../lib/modules'
 import { Badge, Button, Card, Field, Notice, Spinner, formatTime, inputClass } from '../components/ui'
 
@@ -80,6 +80,7 @@ export default function ProjectDetailPage() {
         onSave={pit => run(() => call('PUT', `/admin/projects/${slug}/pit`, { pit }), 'Token saved (encrypted).')}
         onClear={() => run(() => call('POST', `/admin/projects/${slug}/pit/clear`), 'Token removed.')}
       />
+      <CheckCard project={project} onRun={() => call<CheckResult>('POST', `/admin/projects/${slug}/newsletter/check`)} />
       <ClientsCard
         project={project}
         users={users}
@@ -348,6 +349,70 @@ function ClientsCard({ project, users, onInvite }: { project: Project; users: Cl
         </tbody>
       </table>
       {users.length === 0 && <p className="mt-2 text-sm text-slate-400">No clients yet.</p>}
+    </Card>
+  )
+}
+
+function CheckCard({ project, onRun }: { project: Project; onRun: () => Promise<CheckResult> }) {
+  const [busy, setBusy] = useState(false)
+  const [result, setResult] = useState<CheckResult | null>(null)
+  const [error, setError] = useState('')
+
+  const run = async () => {
+    setBusy(true)
+    setError('')
+    try {
+      setResult(await onRun())
+    } catch (e) {
+      setResult(null)
+      setError(e instanceof Error ? e.message : 'The check could not run')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <Card title="Newsletter connection check">
+      <p className="mb-3 text-xs text-slate-500">
+        Runs read-only checks with the saved token against this project's CRM location to see what the token is allowed to do. It sends nothing and changes nothing.
+      </p>
+      <Button onClick={() => void run()} busy={busy} disabled={!project.connected || !project.location_id}>
+        Run read-only check
+      </Button>
+      {!project.connected && <p className="mt-2 text-xs text-amber-700">Save a token first.</p>}
+      {project.connected && !project.location_id && <p className="mt-2 text-xs text-amber-700">Add the CRM location id first.</p>}
+      {error && (
+        <div className="mt-3">
+          <Notice tone="error">{error}</Notice>
+        </div>
+      )}
+      {result && (
+        <div className="mt-4">
+          <p className="mb-2 text-sm font-semibold">{result.summary}</p>
+          <table className="w-full text-xs">
+            <thead>
+              <tr className="text-left text-slate-400">
+                <th className="py-1 pr-3">Check</th>
+                <th className="py-1 pr-3">Result</th>
+                <th className="py-1 pr-3">Reply</th>
+                <th className="py-1">Detail</th>
+              </tr>
+            </thead>
+            <tbody>
+              {result.checks.map(c => (
+                <tr key={c.id} className="border-t border-slate-100">
+                  <td className="py-1 pr-3">{c.label}</td>
+                  <td className="py-1 pr-3">
+                    <Badge tone={c.ok ? 'green' : 'red'}>{c.ok ? 'allowed' : 'not allowed'}</Badge>
+                  </td>
+                  <td className="py-1 pr-3 font-mono">{c.status || '-'}</td>
+                  <td className="py-1 text-slate-500">{c.detail}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
     </Card>
   )
 }
