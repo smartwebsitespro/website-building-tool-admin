@@ -84,6 +84,7 @@ export default function ProjectDetailPage() {
         project={project}
         onRun={() => call<CheckResult>('POST', `/admin/projects/${slug}/newsletter/check`)}
         onDraft={() => call<CheckResult>('POST', `/admin/projects/${slug}/newsletter/draft-probe`, { confirm: true })}
+        onWorkflow={email => call<CheckResult>('POST', `/admin/projects/${slug}/newsletter/workflow-probe`, { confirm: true, testEmail: email })}
       />
       <ClientsCard
         project={project}
@@ -357,7 +358,17 @@ function ClientsCard({ project, users, onInvite }: { project: Project; users: Cl
   )
 }
 
-function CheckCard({ project, onRun, onDraft }: { project: Project; onRun: () => Promise<CheckResult>; onDraft: () => Promise<CheckResult> }) {
+function CheckCard({
+  project,
+  onRun,
+  onDraft,
+  onWorkflow,
+}: {
+  project: Project
+  onRun: () => Promise<CheckResult>
+  onDraft: () => Promise<CheckResult>
+  onWorkflow: (email: string) => Promise<CheckResult>
+}) {
   const [busy, setBusy] = useState(false)
   const [result, setResult] = useState<CheckResult | null>(null)
   const [error, setError] = useState('')
@@ -370,6 +381,22 @@ function CheckCard({ project, onRun, onDraft }: { project: Project; onRun: () =>
     } catch (e) {
       setResult(null)
       setError(e instanceof Error ? e.message : 'The check could not run')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const runWorkflow = async () => {
+    const email = window.prompt('Send ONE real test newsletter through the workflow to which contact email?', '')
+    if (!email || !email.trim()) return
+    if (!window.confirm('This writes test text into the three newsletter values and adds the send tag to the contact ' + email.trim() + ', which makes the workflow email that ONE contact. Continue?')) return
+    setBusy(true)
+    setError('')
+    try {
+      setResult(await onWorkflow(email.trim()))
+    } catch (e) {
+      setResult(null)
+      setError(e instanceof Error ? e.message : 'The test could not run')
     } finally {
       setBusy(false)
     }
@@ -393,6 +420,9 @@ function CheckCard({ project, onRun, onDraft }: { project: Project; onRun: () =>
           }}
         >
           Create test draft (never sent)
+        </Button>
+        <Button variant="secondary" busy={busy} disabled={!project.connected || !project.location_id} onClick={() => void runWorkflow()}>
+          Send test through the workflow
         </Button>
       </div>
       {!project.connected && <p className="mt-2 text-xs text-amber-700">Save a token first.</p>}
