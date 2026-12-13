@@ -1,0 +1,353 @@
+import { useCallback, useEffect, useState } from 'react'
+import { Link, useParams } from 'react-router-dom'
+import { ArrowLeft, Copy, ExternalLink } from 'lucide-react'
+import { useAuth } from '../lib/session'
+import type { AuditEntry, BuildType, ClientUser, Invite, Project } from '../lib/types'
+import { BUILD_TYPES, MODULES, moduleAllowed } from '../lib/modules'
+import { Badge, Button, Card, Field, Notice, Spinner, formatTime, inputClass } from '../components/ui'
+
+export default function ProjectDetailPage() {
+  const { slug = '' } = useParams()
+  const { call } = useAuth()
+  const [project, setProject] = useState<Project | null>(null)
+  const [users, setUsers] = useState<ClientUser[]>([])
+  const [audit, setAudit] = useState<AuditEntry[]>([])
+  const [loading, setLoading] = useState(true)
+  const [notice, setNotice] = useState<{ tone: 'ok' | 'error'; text: string } | null>(null)
+
+  const load = useCallback(async () => {
+    try {
+      const [p, u, a] = await Promise.all([
+        call<{ project: Project }>('GET', `/admin/projects/${slug}`),
+        call<{ users: ClientUser[] }>('GET', `/admin/projects/${slug}/users`),
+        call<{ entries: AuditEntry[] }>('GET', `/admin/audit?slug=${slug}&limit=20`),
+      ])
+      setProject(p.project)
+      setUsers(u.users)
+      setAudit(a.entries)
+    } catch (e) {
+      setNotice({ tone: 'error', text: e instanceof Error ? e.message : 'Could not load the project' })
+    } finally {
+      setLoading(false)
+    }
+  }, [call, slug])
+
+  useEffect(() => {
+    setLoading(true)
+    void load()
+  }, [load])
+
+  const run = async (action: () => Promise<unknown>, okText: string) => {
+    setNotice(null)
+    try {
+      await action()
+      await load()
+      setNotice({ tone: 'ok', text: okText })
+    } catch (e) {
+      setNotice({ tone: 'error', text: e instanceof Error ? e.message : 'That did not work' })
+    }
+  }
+
+  if (loading && !project) return <Spinner label="Loading project" />
+  if (!project) {
+    return (
+      <div>
+        <Link to="/" className="text-sm text-indigo-600">
+          Back to projects
+        </Link>
+        {notice && <Notice tone={notice.tone}>{notice.text}</Notice>}
+      </div>
+    )
+  }
+
+  return (
+    <div className="max-w-4xl">
+      <Link to="/" className="mb-3 inline-flex items-center gap-1 text-sm text-slate-500 hover:text-slate-800">
+        <ArrowLeft size={14} /> Projects
+      </Link>
+      <div className="mb-4 flex flex-wrap items-center gap-3">
+        <h1 className="text-lg font-bold">{project.name}</h1>
+        <span className="font-mono text-xs text-slate-400">{project.slug}</span>
+        <Badge tone={project.status === 'active' ? 'green' : 'red'}>{project.status}</Badge>
+        <Badge tone={project.connected ? 'green' : 'amber'}>{project.connected ? 'token saved' : 'no token'}</Badge>
+      </div>
+      {notice && <Notice tone={notice.tone}>{notice.text}</Notice>}
+
+      <OverviewCard project={project} onSave={(body, text) => run(() => call('PATCH', `/admin/projects/${slug}`, body), text)} />
+      <ModulesCard project={project} onSave={modules => run(() => call('PUT', `/admin/projects/${slug}/modules`, { modules }), 'Modules saved.')} />
+      <ConnectionCard
+        project={project}
+        onSave={pit => run(() => call('PUT', `/admin/projects/${slug}/pit`, { pit }), 'Token saved (encrypted).')}
+        onClear={() => run(() => call('POST', `/admin/projects/${slug}/pit/clear`), 'Token removed.')}
+      />
+      <ClientsCard
+        project={project}
+        users={users}
+        onInvite={async (email, name) => {
+          const r = await call<Invite>('POST', `/admin/projects/${slug}/invites`, { email, name })
+          await load()
+          return r
+        }}
+      />
+      <Card title="Recent activity">
+        {audit.length === 0 ? (
+          <p className="text-sm text-slate-400">Nothing yet.</p>
+        ) : (
+          <table className="w-full text-xs">
+            <thead>
+              <tr className="text-left text-slate-400">
+                <th className="py-1 pr-3">When</th>
+                <th className="py-1 pr-3">Who</th>
+                <th className="py-1 pr-3">What</th>
+                <th className="py-1">Detail</th>
+              </tr>
+            </thead>
+            <tbody>
+              {audit.map(a => (
+                <tr key={a.id} className="border-t border-slate-100">
+                  <td className="py-1 pr-3 whitespace-nowrap">{formatTime(a.ts)}</td>
+                  <td className="py-1 pr-3">{a.actor}</td>
+                  <td className="py-1 pr-3">{a.action}</td>
+                  <td className="py-1 text-slate-500">{a.detail ?? ''}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+      </Card>
+    </div>
+  )
+}
+
+function OverviewCard({ project, onSave }: { project: Project; onSave: (body: Record<string, unknown>, okText: string) => Promise<void> }) {
+  const [name, setName] = useState(project.name)
+  const [build, setBuild] = useState<BuildType>(project.build_type)
+  const [locationId, setLocationId] = useState(project.location_id ?? '')
+  const [domain, setDomain] = useState(project.domain ?? '')
+  const [status, setStatus] = useState<Project['status']>(project.status)
+  const [canReplace, setCanReplace] = useState(project.client_can_replace_pit)
+  const [busy, setBusy] = useState(false)
+
+  useEffect(() => {
+    setName(project.name)
+    setBuild(project.build_type)
+    setLocationId(project.location_id ?? '')
+    setDomain(project.domain ?? '')
+    setStatus(project.status)
+    setCanReplace(project.client_can_replace_pit)
+  }, [project])
+
+  const save = async () => {
+    setBusy(true)
+    await onSave(
+      { name, build_type: build, location_id: locationId.trim(), domain: domain.trim(), status, client_can_replace_pit: canReplace },
+      'Project saved.',
+    )
+    setBusy(false)
+  }
+
+  return (
+    <Card title="Overview">
+      <div className="grid gap-4 sm:grid-cols-2">
+        <Field label="Name">
+          <input className={inputClass} value={name} onChange={e => setName(e.target.value)} />
+        </Field>
+        <Field label="Build type" hint="Changing it removes modules the new type does not allow">
+          <select className={inputClass} value={build} onChange={e => setBuild(e.target.value as BuildType)}>
+            {BUILD_TYPES.map(b => (
+              <option key={b.id} value={b.id}>
+                {b.label}
+              </option>
+            ))}
+          </select>
+        </Field>
+        <Field label="CRM location id">
+          <input className={inputClass} value={locationId} onChange={e => setLocationId(e.target.value)} />
+        </Field>
+        <Field label="Custom domain">
+          <input className={inputClass} value={domain} onChange={e => setDomain(e.target.value)} />
+        </Field>
+        <Field label="Status">
+          <select className={inputClass} value={status} onChange={e => setStatus(e.target.value as Project['status'])}>
+            <option value="active">active</option>
+            <option value="suspended">suspended</option>
+          </select>
+        </Field>
+        <Field label="Client may replace the token">
+          <select className={inputClass} value={canReplace ? '1' : '0'} onChange={e => setCanReplace(e.target.value === '1')}>
+            <option value="0">No</option>
+            <option value="1">Yes</option>
+          </select>
+        </Field>
+      </div>
+      <Button onClick={() => void save()} busy={busy}>
+        Save project
+      </Button>
+    </Card>
+  )
+}
+
+function ModulesCard({ project, onSave }: { project: Project; onSave: (modules: string[]) => Promise<void> }) {
+  const [selected, setSelected] = useState<string[]>(project.modules)
+  const [busy, setBusy] = useState(false)
+
+  useEffect(() => {
+    setSelected(project.modules)
+  }, [project])
+
+  const toggle = (id: string) => setSelected(s => (s.indexOf(id) >= 0 ? s.filter(x => x !== id) : [...s, id]))
+
+  const save = async () => {
+    setBusy(true)
+    await onSave(selected.filter(id => moduleAllowed(id, project.build_type)))
+    setBusy(false)
+  }
+
+  return (
+    <Card title="Modules">
+      {MODULES.map(m => {
+        const ok = moduleAllowed(m.id, project.build_type)
+        return (
+          <label key={m.id} className={`flex items-start gap-3 py-1.5 ${ok ? '' : 'opacity-40'}`}>
+            <input type="checkbox" className="mt-1" disabled={!ok} checked={ok && selected.indexOf(m.id) >= 0} onChange={() => toggle(m.id)} />
+            <span>
+              <span className="block text-sm font-medium">{m.label}</span>
+              <span className="block text-xs text-slate-500">{ok ? m.description : 'Not available for this build type'}</span>
+            </span>
+          </label>
+        )
+      })}
+      <div className="mt-3">
+        <Button onClick={() => void save()} busy={busy}>
+          Save modules
+        </Button>
+      </div>
+    </Card>
+  )
+}
+
+function ConnectionCard({ project, onSave, onClear }: { project: Project; onSave: (pit: string) => Promise<void>; onClear: () => Promise<void> }) {
+  const [pit, setPit] = useState('')
+  const [busy, setBusy] = useState(false)
+
+  const save = async () => {
+    setBusy(true)
+    await onSave(pit.trim())
+    setPit('')
+    setBusy(false)
+  }
+
+  return (
+    <Card title="Account connection">
+      <p className="mb-3 text-sm">
+        Status: <b>{project.connected ? 'token saved' : 'no token saved'}</b>
+        {project.pit_set_at ? <span className="text-slate-400"> (saved {formatTime(project.pit_set_at)})</span> : null}
+      </p>
+      <p className="mb-3 text-xs text-slate-500">The token is encrypted when saved and can never be shown again. Save a new one to replace it.</p>
+      <Field label="Private integration token">
+        <input className={inputClass} type="password" autoComplete="off" value={pit} onChange={e => setPit(e.target.value)} />
+      </Field>
+      <div className="flex gap-2">
+        <Button onClick={() => void save()} busy={busy} disabled={pit.trim().length < 10}>
+          Save token
+        </Button>
+        {project.connected && (
+          <Button
+            variant="danger"
+            onClick={() => {
+              if (window.confirm('Remove the stored token for this project?')) void onClear()
+            }}
+          >
+            Remove token
+          </Button>
+        )}
+      </div>
+    </Card>
+  )
+}
+
+function ClientsCard({ project, users, onInvite }: { project: Project; users: ClientUser[]; onInvite: (email: string, name: string) => Promise<Invite> }) {
+  const [email, setEmail] = useState('')
+  const [name, setName] = useState('')
+  const [invite, setInvite] = useState<Invite | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const portalUrl = `https://${project.slug}.websitebuildingtool.com`
+
+  const create = async () => {
+    setBusy(true)
+    setError('')
+    setInvite(null)
+    try {
+      setInvite(await onInvite(email.trim(), name.trim()))
+      setEmail('')
+      setName('')
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Could not create the code')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <Card
+      title="Client access"
+      actions={
+        <a href={portalUrl} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-xs text-indigo-600">
+          <ExternalLink size={12} /> {portalUrl.replace('https://', '')}
+        </a>
+      }
+    >
+      {error && <Notice tone="error">{error}</Notice>}
+      <div className="grid gap-4 sm:grid-cols-2">
+        <Field label="Client email">
+          <input className={inputClass} type="email" value={email} onChange={e => setEmail(e.target.value)} />
+        </Field>
+        <Field label="Name (optional)">
+          <input className={inputClass} value={name} onChange={e => setName(e.target.value)} />
+        </Field>
+      </div>
+      <Button onClick={() => void create()} busy={busy} disabled={!email}>
+        Create one-time sign-in code
+      </Button>
+      {invite && (
+        <div className="mt-4 rounded-lg border border-amber-200 bg-amber-50 p-4">
+          <p className="mb-2 text-sm">
+            Give this code to <b>{invite.email}</b>. It is shown once, works one time and expires in 7 days.
+          </p>
+          <div className="flex items-center gap-3">
+            <code className="rounded bg-white px-3 py-2 text-xl font-bold tracking-widest">{invite.code}</code>
+            <button
+              type="button"
+              className="inline-flex items-center gap-1 text-xs text-indigo-600"
+              onClick={() => void navigator.clipboard.writeText(invite.code)}
+            >
+              <Copy size={12} /> Copy
+            </button>
+          </div>
+        </div>
+      )}
+      <table className="mt-5 w-full text-xs">
+        <thead>
+          <tr className="text-left text-slate-400">
+            <th className="py-1 pr-3">Email</th>
+            <th className="py-1 pr-3">Name</th>
+            <th className="py-1 pr-3">Last sign-in</th>
+            <th className="py-1">Code</th>
+          </tr>
+        </thead>
+        <tbody>
+          {users.map(u => (
+            <tr key={u.id} className="border-t border-slate-100">
+              <td className="py-1 pr-3">{u.email}</td>
+              <td className="py-1 pr-3">{u.name ?? ''}</td>
+              <td className="py-1 pr-3">{formatTime(u.last_login)}</td>
+              <td className="py-1">{u.invited ? 'waiting' : ''}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      {users.length === 0 && <p className="mt-2 text-sm text-slate-400">No clients yet.</p>}
+    </Card>
+  )
+}
