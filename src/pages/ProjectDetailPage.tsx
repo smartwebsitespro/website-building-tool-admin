@@ -80,7 +80,11 @@ export default function ProjectDetailPage() {
         onSave={pit => run(() => call('PUT', `/admin/projects/${slug}/pit`, { pit }), 'Token saved (encrypted).')}
         onClear={() => run(() => call('POST', `/admin/projects/${slug}/pit/clear`), 'Token removed.')}
       />
-      <CheckCard project={project} onRun={() => call<CheckResult>('POST', `/admin/projects/${slug}/newsletter/check`)} />
+      <CheckCard
+        project={project}
+        onRun={() => call<CheckResult>('POST', `/admin/projects/${slug}/newsletter/check`)}
+        onDraft={() => call<CheckResult>('POST', `/admin/projects/${slug}/newsletter/draft-probe`, { confirm: true })}
+      />
       <ClientsCard
         project={project}
         users={users}
@@ -353,16 +357,16 @@ function ClientsCard({ project, users, onInvite }: { project: Project; users: Cl
   )
 }
 
-function CheckCard({ project, onRun }: { project: Project; onRun: () => Promise<CheckResult> }) {
+function CheckCard({ project, onRun, onDraft }: { project: Project; onRun: () => Promise<CheckResult>; onDraft: () => Promise<CheckResult> }) {
   const [busy, setBusy] = useState(false)
   const [result, setResult] = useState<CheckResult | null>(null)
   const [error, setError] = useState('')
 
-  const run = async () => {
+  const run = async (draft = false) => {
     setBusy(true)
     setError('')
     try {
-      setResult(await onRun())
+      setResult(await (draft ? onDraft() : onRun()))
     } catch (e) {
       setResult(null)
       setError(e instanceof Error ? e.message : 'The check could not run')
@@ -376,9 +380,21 @@ function CheckCard({ project, onRun }: { project: Project; onRun: () => Promise<
       <p className="mb-3 text-xs text-slate-500">
         Runs read-only checks with the saved token against this project's CRM location to see what the token is allowed to do. It sends nothing and changes nothing.
       </p>
-      <Button onClick={() => void run()} busy={busy} disabled={!project.connected || !project.location_id}>
-        Run read-only check
-      </Button>
+      <div className="flex flex-wrap gap-2">
+        <Button onClick={() => void run()} busy={busy} disabled={!project.connected || !project.location_id}>
+          Run read-only check
+        </Button>
+        <Button
+          variant="secondary"
+          busy={busy}
+          disabled={!project.connected || !project.location_id}
+          onClick={() => {
+            if (window.confirm('This creates ONE draft campaign named "WBT connection test - safe to delete (never sent)" in the CRM. It is never scheduled or sent. Continue?')) void run(true)
+          }}
+        >
+          Create test draft (never sent)
+        </Button>
+      </div>
       {!project.connected && <p className="mt-2 text-xs text-amber-700">Save a token first.</p>}
       {project.connected && !project.location_id && <p className="mt-2 text-xs text-amber-700">Add the CRM location id first.</p>}
       {error && (
