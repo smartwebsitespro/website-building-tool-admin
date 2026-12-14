@@ -1,3 +1,6 @@
+// ProjectDetailPage.tsx (superadmin, src/pages)
+// v0.2.0 | 12/14/2026 1:45 PM PST -- Newsletter connection check card: new buttons 'Test audience (read only)' and 'Test audience + tagging' (worker v0.6.0 audience-probe route); results table shows milliseconds per call.
+// v0.1.0 | 12/13/2026 -- project detail page with the connection check, draft probe and workflow test buttons.
 import { useCallback, useEffect, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { ArrowLeft, Copy, ExternalLink } from 'lucide-react'
@@ -85,6 +88,7 @@ export default function ProjectDetailPage() {
         onRun={() => call<CheckResult>('POST', `/admin/projects/${slug}/newsletter/check`)}
         onDraft={() => call<CheckResult>('POST', `/admin/projects/${slug}/newsletter/draft-probe`, { confirm: true })}
         onWorkflow={email => call<CheckResult>('POST', `/admin/projects/${slug}/newsletter/workflow-probe`, { confirm: true, testEmail: email })}
+        onAudience={(tag, writeTest) => call<CheckResult>('POST', `/admin/projects/${slug}/newsletter/audience-probe`, { confirm: true, tag, writeTest })}
       />
       <ClientsCard
         project={project}
@@ -363,11 +367,13 @@ function CheckCard({
   onRun,
   onDraft,
   onWorkflow,
+  onAudience,
 }: {
   project: Project
   onRun: () => Promise<CheckResult>
   onDraft: () => Promise<CheckResult>
   onWorkflow: (email: string) => Promise<CheckResult>
+  onAudience: (tag: string, writeTest: boolean) => Promise<CheckResult>
 }) {
   const [busy, setBusy] = useState(false)
   const [result, setResult] = useState<CheckResult | null>(null)
@@ -402,6 +408,22 @@ function CheckCard({
     }
   }
 
+  const runAudience = async (writeTest: boolean) => {
+    const tag = window.prompt('Which tag is the audience to test? (the exact tag name)', 'newsletter-test')
+    if (!tag || !tag.trim()) return
+    if (writeTest && !window.confirm('This adds the harmless tag wbt-probe to up to 5 contacts that carry the tag "' + tag.trim() + '" and removes it again. Nothing is sent. Continue?')) return
+    setBusy(true)
+    setError('')
+    try {
+      setResult(await onAudience(tag.trim(), writeTest))
+    } catch (e) {
+      setResult(null)
+      setError(e instanceof Error ? e.message : 'The audience test could not run')
+    } finally {
+      setBusy(false)
+    }
+  }
+
   return (
     <Card title="Newsletter connection check">
       <p className="mb-3 text-xs text-slate-500">
@@ -423,6 +445,12 @@ function CheckCard({
         </Button>
         <Button variant="secondary" busy={busy} disabled={!project.connected || !project.location_id} onClick={() => void runWorkflow()}>
           Send test through the workflow
+        </Button>
+        <Button variant="secondary" busy={busy} disabled={!project.connected || !project.location_id} onClick={() => void runAudience(false)}>
+          Test audience (read only)
+        </Button>
+        <Button variant="secondary" busy={busy} disabled={!project.connected || !project.location_id} onClick={() => void runAudience(true)}>
+          Test audience + tagging
         </Button>
       </div>
       {!project.connected && <p className="mt-2 text-xs text-amber-700">Save a token first.</p>}
@@ -452,7 +480,10 @@ function CheckCard({
                     <Badge tone={c.ok ? 'green' : 'red'}>{c.ok ? 'allowed' : 'not allowed'}</Badge>
                   </td>
                   <td className="py-1 pr-3 font-mono">{c.status || '-'}</td>
-                  <td className="py-1 text-slate-500">{c.detail}</td>
+                  <td className="py-1 text-slate-500">
+                    {c.detail}
+                    {(c as unknown as { ms?: number }).ms ? ' (' + (c as unknown as { ms?: number }).ms + ' ms)' : ''}
+                  </td>
                 </tr>
               ))}
             </tbody>
