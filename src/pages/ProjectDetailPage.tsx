@@ -1,4 +1,5 @@
 // ProjectDetailPage.tsx (superadmin, src/pages)
+// v0.3.0 | 12/14/2026 2:35 PM PST -- new button 'Read a campaign (batch settings)' (worker v0.6.3 campaign-probe, read only).
 // v0.2.0 | 12/14/2026 1:45 PM PST -- Newsletter connection check card: new buttons 'Test audience (read only)' and 'Test audience + tagging' (worker v0.6.0 audience-probe route); results table shows milliseconds per call.
 // v0.1.0 | 12/13/2026 -- project detail page with the connection check, draft probe and workflow test buttons.
 import { useCallback, useEffect, useState } from 'react'
@@ -89,6 +90,7 @@ export default function ProjectDetailPage() {
         onDraft={() => call<CheckResult>('POST', `/admin/projects/${slug}/newsletter/draft-probe`, { confirm: true })}
         onWorkflow={email => call<CheckResult>('POST', `/admin/projects/${slug}/newsletter/workflow-probe`, { confirm: true, testEmail: email })}
         onAudience={(tag, writeTest) => call<CheckResult>('POST', `/admin/projects/${slug}/newsletter/audience-probe`, { confirm: true, tag, writeTest })}
+        onCampaign={campaignId => call<CheckResult>('POST', `/admin/projects/${slug}/newsletter/campaign-probe`, { confirm: true, campaignId })}
       />
       <ClientsCard
         project={project}
@@ -368,12 +370,14 @@ function CheckCard({
   onDraft,
   onWorkflow,
   onAudience,
+  onCampaign,
 }: {
   project: Project
   onRun: () => Promise<CheckResult>
   onDraft: () => Promise<CheckResult>
   onWorkflow: (email: string) => Promise<CheckResult>
   onAudience: (tag: string, writeTest: boolean) => Promise<CheckResult>
+  onCampaign: (campaignId: string) => Promise<CheckResult>
 }) {
   const [busy, setBusy] = useState(false)
   const [result, setResult] = useState<CheckResult | null>(null)
@@ -424,6 +428,21 @@ function CheckCard({
     }
   }
 
+  const runCampaign = async () => {
+    const id = window.prompt('Campaign id to read (24 characters, read only)', '6b206a4f313316ff05c0a17d')
+    if (!id || !id.trim()) return
+    setBusy(true)
+    setError('')
+    try {
+      setResult(await onCampaign(id.trim()))
+    } catch (e) {
+      setResult(null)
+      setError(e instanceof Error ? e.message : 'The campaign read could not run')
+    } finally {
+      setBusy(false)
+    }
+  }
+
   return (
     <Card title="Newsletter connection check">
       <p className="mb-3 text-xs text-slate-500">
@@ -451,6 +470,9 @@ function CheckCard({
         </Button>
         <Button variant="secondary" busy={busy} disabled={!project.connected || !project.location_id} onClick={() => void runAudience(true)}>
           Test audience + tagging
+        </Button>
+        <Button variant="secondary" busy={busy} disabled={!project.connected || !project.location_id} onClick={() => void runCampaign()}>
+          Read a campaign (batch settings)
         </Button>
       </div>
       {!project.connected && <p className="mt-2 text-xs text-amber-700">Save a token first.</p>}
