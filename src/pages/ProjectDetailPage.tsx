@@ -1,4 +1,5 @@
 // ProjectDetailPage.tsx (superadmin, src/pages)
+// v0.4.0 | 12/14/2026 3:45 PM PST -- two new buttons 'Fill a draft campaign' and 'Fill + schedule trial' (worker v0.6.4 campaign-trial; the trial schedules a REAL batch to the chosen tag if the CRM accepts it).
 // v0.3.0 | 12/14/2026 2:35 PM PST -- new button 'Read a campaign (batch settings)' (worker v0.6.3 campaign-probe, read only).
 // v0.2.0 | 12/14/2026 1:45 PM PST -- Newsletter connection check card: new buttons 'Test audience (read only)' and 'Test audience + tagging' (worker v0.6.0 audience-probe route); results table shows milliseconds per call.
 // v0.1.0 | 12/13/2026 -- project detail page with the connection check, draft probe and workflow test buttons.
@@ -91,6 +92,7 @@ export default function ProjectDetailPage() {
         onWorkflow={email => call<CheckResult>('POST', `/admin/projects/${slug}/newsletter/workflow-probe`, { confirm: true, testEmail: email })}
         onAudience={(tag, writeTest) => call<CheckResult>('POST', `/admin/projects/${slug}/newsletter/audience-probe`, { confirm: true, tag, writeTest })}
         onCampaign={campaignId => call<CheckResult>('POST', `/admin/projects/${slug}/newsletter/campaign-probe`, { confirm: true, campaignId })}
+        onTrial={(campaignId, tag, schedule) => call<CheckResult>('POST', `/admin/projects/${slug}/newsletter/campaign-trial`, { confirm: true, campaignId, tag, schedule })}
       />
       <ClientsCard
         project={project}
@@ -371,6 +373,7 @@ function CheckCard({
   onWorkflow,
   onAudience,
   onCampaign,
+  onTrial,
 }: {
   project: Project
   onRun: () => Promise<CheckResult>
@@ -378,6 +381,7 @@ function CheckCard({
   onWorkflow: (email: string) => Promise<CheckResult>
   onAudience: (tag: string, writeTest: boolean) => Promise<CheckResult>
   onCampaign: (campaignId: string) => Promise<CheckResult>
+  onTrial: (campaignId: string, tag: string, schedule: boolean) => Promise<CheckResult>
 }) {
   const [busy, setBusy] = useState(false)
   const [result, setResult] = useState<CheckResult | null>(null)
@@ -443,6 +447,27 @@ function CheckCard({
     }
   }
 
+  const runTrial = async (schedule: boolean) => {
+    const id = window.prompt('Draft campaign id (24 characters; it must still be a draft)', '6b20712451ccbfdb97bd7eb3')
+    if (!id || !id.trim()) return
+    const tag = window.prompt('Existing tag to send to', 'newsletter-test')
+    if (!tag || !tag.trim()) return
+    const text = schedule
+      ? 'This replaces the draft body with test text and asks the CRM to schedule a REAL batch send to every contact with the tag "' + tag.trim() + '", starting in 15 minutes. If the CRM accepts it, it goes out unless you cancel it in the CRM. Continue?'
+      : 'This replaces the draft body with test text. Nothing is scheduled or sent. Continue?'
+    if (!window.confirm(text)) return
+    setBusy(true)
+    setError('')
+    try {
+      setResult(await onTrial(id.trim(), tag.trim(), schedule))
+    } catch (e) {
+      setResult(null)
+      setError(e instanceof Error ? e.message : 'The trial could not run')
+    } finally {
+      setBusy(false)
+    }
+  }
+
   return (
     <Card title="Newsletter connection check">
       <p className="mb-3 text-xs text-slate-500">
@@ -473,6 +498,12 @@ function CheckCard({
         </Button>
         <Button variant="secondary" busy={busy} disabled={!project.connected || !project.location_id} onClick={() => void runCampaign()}>
           Read a campaign (batch settings)
+        </Button>
+        <Button variant="secondary" busy={busy} disabled={!project.connected || !project.location_id} onClick={() => void runTrial(false)}>
+          Fill a draft campaign
+        </Button>
+        <Button variant="secondary" busy={busy} disabled={!project.connected || !project.location_id} onClick={() => void runTrial(true)}>
+          Fill + schedule trial
         </Button>
       </div>
       {!project.connected && <p className="mt-2 text-xs text-amber-700">Save a token first.</p>}
