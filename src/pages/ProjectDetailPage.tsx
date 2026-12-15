@@ -1,4 +1,5 @@
 // ProjectDetailPage.tsx (superadmin, src/pages)
+// v0.6.0 | 12/14/2026 10:10 PM PST -- Newsletter card: body is now a visual (WYSIWYG) editor with an HTML switch, and a 'Test run (nobody is emailed)' option for big-list and interval tests (needs worker v0.7.2); Overview card gets the client logo address; back links go to /projects (new sidebar layout).
 // v0.5.0 | 12/14/2026 8:30 PM PST -- new Newsletter card (needs worker v0.7.1): pick a tag and see its contact count, write subject, preview and body, send a test email, schedule a send (start time, batch size, interval), watch progress, cancel, Run due now, and set the per-project throttle cap.
 // v0.4.0 | 12/14/2026 3:45 PM PST -- two new buttons 'Fill a draft campaign' and 'Fill + schedule trial' (worker v0.6.4 campaign-trial; the trial schedules a REAL batch to the chosen tag if the CRM accepts it).
 // v0.3.0 | 12/14/2026 2:35 PM PST -- new button 'Read a campaign (batch settings)' (worker v0.6.3 campaign-probe, read only).
@@ -11,6 +12,7 @@ import { useAuth } from '../lib/session'
 import type { AuditEntry, BuildType, CheckResult, ClientUser, Invite, Project } from '../lib/types'
 import { BUILD_TYPES, MODULES, moduleAllowed } from '../lib/modules'
 import { Badge, Button, Card, Field, Notice, Spinner, formatTime, inputClass } from '../components/ui'
+import RichEditor from '../components/RichEditor'
 
 export default function ProjectDetailPage() {
   const { slug = '' } = useParams()
@@ -58,7 +60,7 @@ export default function ProjectDetailPage() {
   if (!project) {
     return (
       <div>
-        <Link to="/" className="text-sm text-indigo-600">
+        <Link to="/projects" className="text-sm text-indigo-600">
           Back to projects
         </Link>
         {notice && <Notice tone={notice.tone}>{notice.text}</Notice>}
@@ -68,7 +70,7 @@ export default function ProjectDetailPage() {
 
   return (
     <div className="max-w-4xl">
-      <Link to="/" className="mb-3 inline-flex items-center gap-1 text-sm text-slate-500 hover:text-slate-800">
+      <Link to="/projects" className="mb-3 inline-flex items-center gap-1 text-sm text-slate-500 hover:text-slate-800">
         <ArrowLeft size={14} /> Projects
       </Link>
       <div className="mb-4 flex flex-wrap items-center gap-3">
@@ -140,6 +142,7 @@ function OverviewCard({ project, onSave }: { project: Project; onSave: (body: Re
   const [build, setBuild] = useState<BuildType>(project.build_type)
   const [locationId, setLocationId] = useState(project.location_id ?? '')
   const [domain, setDomain] = useState(project.domain ?? '')
+  const [logoUrl, setLogoUrl] = useState(project.logo_url ?? '')
   const [status, setStatus] = useState<Project['status']>(project.status)
   const [canReplace, setCanReplace] = useState(project.client_can_replace_pit)
   const [busy, setBusy] = useState(false)
@@ -149,6 +152,7 @@ function OverviewCard({ project, onSave }: { project: Project; onSave: (body: Re
     setBuild(project.build_type)
     setLocationId(project.location_id ?? '')
     setDomain(project.domain ?? '')
+    setLogoUrl(project.logo_url ?? '')
     setStatus(project.status)
     setCanReplace(project.client_can_replace_pit)
   }, [project])
@@ -156,7 +160,7 @@ function OverviewCard({ project, onSave }: { project: Project; onSave: (body: Re
   const save = async () => {
     setBusy(true)
     await onSave(
-      { name, build_type: build, location_id: locationId.trim(), domain: domain.trim(), status, client_can_replace_pit: canReplace },
+      { name, build_type: build, location_id: locationId.trim(), domain: domain.trim(), logo_url: logoUrl.trim(), status, client_can_replace_pit: canReplace },
       'Project saved.',
     )
     setBusy(false)
@@ -182,6 +186,9 @@ function OverviewCard({ project, onSave }: { project: Project; onSave: (body: Re
         </Field>
         <Field label="Custom domain">
           <input className={inputClass} value={domain} onChange={e => setDomain(e.target.value)} />
+        </Field>
+        <Field label="Client logo address" hint="The https address of the logo shown top left in the client portal">
+          <input className={inputClass} value={logoUrl} onChange={e => setLogoUrl(e.target.value)} placeholder="https://" />
         </Field>
         <Field label="Status">
           <select className={inputClass} value={status} onChange={e => setStatus(e.target.value as Project['status'])}>
@@ -382,6 +389,7 @@ type NlSend = {
   next_run_at: number
   finished_at: number | null
   note: string | null
+  dry_run: boolean
 }
 
 function whenText(sec: number | null) {
@@ -404,6 +412,7 @@ function NewsletterCard({ project }: { project: Project }) {
   const [startAt, setStartAt] = useState('')
   const [batch, setBatch] = useState(100)
   const [interval, setIntervalMin] = useState(30)
+  const [dryRun, setDryRun] = useState(false)
   const [capBatch, setCapBatch] = useState(100)
   const [capInterval, setCapInterval] = useState(30)
   const [sends, setSends] = useState<NlSend[]>([])
@@ -471,7 +480,7 @@ function NewsletterCard({ project }: { project: Project }) {
     })
 
   const schedule = () => {
-    if (!window.confirm('Send the newsletter with subject ' + subject + ' to ' + (count === null ? 'all' : count) + ' contacts tagged ' + tag + ', ' + batch + ' every ' + interval + ' minutes? This sends REAL emails.')) return
+    if (!window.confirm(dryRun ? 'Run a TEST over the contacts tagged ' + tag + ', ' + batch + ' every ' + interval + ' minutes? Nobody is emailed.' : 'Send the newsletter with subject ' + subject + ' to ' + (count === null ? 'all' : count) + ' contacts tagged ' + tag + ', ' + batch + ' every ' + interval + ' minutes? This sends REAL emails.')) return
     void act('schedule', async () => {
       const r = await call<{ total: number; batches: number; estimated_last_batch_at: number }>('POST', `/portal/newsletter/sends${q}`, {
         subject,
@@ -482,6 +491,7 @@ function NewsletterCard({ project }: { project: Project }) {
         startAt: startAt ? new Date(startAt).toISOString() : undefined,
         batchSize: batch,
         intervalMin: interval,
+        dryRun,
       })
       return 'Scheduled: ' + r.total + ' contacts in ' + r.batches + ' batch(es). Last batch about ' + whenText(r.estimated_last_batch_at) + '.'
     })
@@ -541,9 +551,8 @@ function NewsletterCard({ project }: { project: Project }) {
       <Field label="Preview text">
         <input className={inputClass} value={preview} onChange={e => setPreview(e.target.value)} />
       </Field>
-      <Field label="Email body (HTML)">
-        <textarea className={inputClass + ' font-mono'} rows={10} value={body} onChange={e => setBody(e.target.value)} />
-      </Field>
+      <div className="mb-1 text-xs font-semibold text-slate-600">Email body</div>
+      <RichEditor value={body} onChange={setBody} />
       <div className="mb-4 flex flex-wrap items-end gap-2">
         <Field label="Send a test to one contact (email must exist in the CRM)">
           <input className={inputClass} type="email" value={testEmail} onChange={e => setTestEmail(e.target.value)} />
@@ -557,15 +566,21 @@ function NewsletterCard({ project }: { project: Project }) {
           <input className={inputClass} type="datetime-local" value={startAt} onChange={e => setStartAt(e.target.value)} />
         </Field>
         <Field label="Contacts per batch" hint={'Cap ' + capBatch}>
-          <input className={inputClass} type="number" min={1} max={capBatch} value={batch} onChange={e => setBatch(Number(e.target.value))} />
+          <input className={inputClass} type="number" min={1} max={dryRun ? 400 : capBatch} value={batch} onChange={e => setBatch(Number(e.target.value))} />
         </Field>
         <Field label="Minutes between batches" hint={'At least ' + capInterval + ', multiples of 5'}>
-          <input className={inputClass} type="number" min={capInterval} step={5} value={interval} onChange={e => setIntervalMin(Number(e.target.value))} />
+          <input className={inputClass} type="number" min={dryRun ? 5 : capInterval} step={5} value={interval} onChange={e => setIntervalMin(Number(e.target.value))} />
         </Field>
       </div>
+      <label className="mb-3 flex items-start gap-2 text-sm">
+        <input type="checkbox" className="mt-1" checked={dryRun} onChange={e => setDryRun(e.target.checked)} />
+        <span>
+          <b>Test run (nobody is emailed).</b> Reads the whole tag and paces the batches like a real send, so you can check big lists and timing. Ignores the client cap.
+        </span>
+      </label>
       <div className="mb-4 flex flex-wrap gap-2">
         <Button onClick={schedule} busy={busy === 'schedule'} disabled={!ready || tag === ''}>
-          Schedule send
+          {dryRun ? 'Start test run' : 'Schedule send'}
         </Button>
         <Button onClick={runDue} busy={busy === 'due'}>
           Run due now
@@ -594,7 +609,9 @@ function NewsletterCard({ project }: { project: Project }) {
                   <td className="py-1 pr-3">
                     <Badge tone={s.status === 'done' ? 'green' : s.status === 'failed' || s.status === 'cancelled' ? 'red' : 'amber'}>{s.status}</Badge>
                   </td>
-                  <td className="py-1 pr-3">{s.subject}</td>
+                  <td className="py-1 pr-3">
+                    {s.dry_run && <Badge tone="blue">test</Badge>} {s.subject}
+                  </td>
                   <td className="py-1 pr-3">{s.tag}</td>
                   <td className="py-1 pr-3">
                     {s.tagged} / {s.total}

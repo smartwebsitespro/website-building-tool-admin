@@ -6,6 +6,7 @@ export interface Project {
   build_type: BuildType
   location_id: string | null
   domain: string | null
+  logo_url?: string | null
   status: 'active' | 'suspended'
   modules: string[]
   connected: boolean

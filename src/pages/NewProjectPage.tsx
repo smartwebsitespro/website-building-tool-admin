@@ -4,6 +4,7 @@ import { useAuth } from '../lib/session'
 import type { BuildType, Project } from '../lib/types'
 import { BUILD_TYPES, MODULES, SLUG_PATTERN, moduleAllowed } from '../lib/modules'
 import { Button, Card, Field, Notice, inputClass } from '../components/ui'
+import PageHeader from '../components/PageHeader'
 
 export default function NewProjectPage() {
   const { call } = useAuth()
@@ -54,7 +55,7 @@ export default function NewProjectPage() {
 
   return (
     <form onSubmit={submit} className="max-w-3xl">
-      <h1 className="mb-4 text-lg font-bold">New project</h1>
+      <PageHeader title="New project" description="Create a client project, choose its build type and its modules." />
       {error && <Notice tone="error">{error}</Notice>}
       <Card title="Basics">
         <div className="grid gap-4 sm:grid-cols-2">

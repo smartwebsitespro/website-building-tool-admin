@@ -1,37 +1,72 @@
-import { Link, NavLink, Outlet } from 'react-router-dom'
-import { Layers, LogOut, Plus } from 'lucide-react'
+// Layout.tsx (admin app, src/components)
+// v0.2.0 | 12/14/2026 10:00 PM PST -- sidebar layout: Website Building Tool logo top left, links Dashboard, Projects and New project, Sign out at the bottom; on phones it becomes a top bar with a menu button. Projects stays highlighted on a project page.
+import { useState } from 'react'
+import { Link, NavLink, Outlet, useLocation } from 'react-router-dom'
+import { Layers, LayoutDashboard, LogOut, Menu, Plus, X } from 'lucide-react'
 import { useAuth } from '../lib/session'
 
-const linkClass = ({ isActive }: { isActive: boolean }) =>
-  `rounded-lg px-3 py-1.5 text-sm font-medium ${isActive ? 'bg-indigo-50 text-indigo-700' : 'text-slate-600 hover:bg-slate-100'}`
+const linkClass = (active: boolean) =>
+  `flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-medium ${active ? 'bg-indigo-50 text-indigo-700' : 'text-slate-600 hover:bg-slate-100'}`
 
 export default function Layout() {
   const { signOut } = useAuth()
+  const { pathname } = useLocation()
+  const [open, setOpen] = useState(false)
+
+  const logo = (
+    <Link to="/" className="flex items-center gap-2 text-sm font-bold text-slate-900" onClick={() => setOpen(false)}>
+      <Layers size={20} className="text-indigo-600" /> Website Building Tool
+    </Link>
+  )
+
+  const menu = (
+    <nav className="flex flex-1 flex-col gap-1 px-3 py-4">
+      <NavLink to="/" end className={({ isActive }) => linkClass(isActive)} onClick={() => setOpen(false)}>
+        <LayoutDashboard size={16} /> Dashboard
+      </NavLink>
+      <NavLink to="/projects" className={({ isActive }) => linkClass(isActive || pathname.indexOf('/p/') === 0)} onClick={() => setOpen(false)}>
+        <Layers size={16} /> Projects
+      </NavLink>
+      <NavLink to="/new" className={({ isActive }) => linkClass(isActive)} onClick={() => setOpen(false)}>
+        <Plus size={16} /> New project
+      </NavLink>
+    </nav>
+  )
+
+  const foot = (
+    <div className="border-t border-slate-200 p-3">
+      <div className="mb-2 px-3 text-[10px] font-semibold uppercase text-slate-400">Superadmin</div>
+      <button onClick={signOut} className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-sm text-slate-500 hover:bg-slate-100">
+        <LogOut size={14} /> Sign out
+      </button>
+    </div>
+  )
+
   return (
-    <div className="min-h-screen">
-      <header className="border-b border-slate-200 bg-white">
-        <div className="mx-auto flex max-w-6xl items-center justify-between px-5 py-3">
-          <Link to="/" className="flex items-center gap-2 text-sm font-bold text-slate-900">
-            <Layers size={18} className="text-indigo-600" /> Website Building Tool
-            <span className="rounded bg-slate-100 px-2 py-0.5 text-[10px] font-semibold uppercase text-slate-500">Superadmin</span>
-          </Link>
-          <nav className="flex items-center gap-2">
-            <NavLink to="/" end className={linkClass}>
-              Projects
-            </NavLink>
-            <NavLink to="/new" className={linkClass}>
-              <span className="inline-flex items-center gap-1">
-                <Plus size={14} /> New project
-              </span>
-            </NavLink>
-            <button onClick={signOut} className="inline-flex items-center gap-1 rounded-lg px-3 py-1.5 text-sm text-slate-500 hover:bg-slate-100">
-              <LogOut size={14} /> Sign out
-            </button>
-          </nav>
+    <div className="min-h-screen md:flex">
+      <aside className="hidden w-60 shrink-0 flex-col border-r border-slate-200 bg-white md:sticky md:top-0 md:flex md:h-screen">
+        <div className="flex h-16 items-center border-b border-slate-200 px-5">{logo}</div>
+        {menu}
+        {foot}
+      </aside>
+      <div className="md:hidden">
+        <div className="flex h-14 items-center justify-between border-b border-slate-200 bg-white px-4">
+          {logo}
+          <button onClick={() => setOpen(!open)} aria-label="Menu" className="rounded-lg p-2 text-slate-600 hover:bg-slate-100">
+            {open ? <X size={20} /> : <Menu size={20} />}
+          </button>
         </div>
-      </header>
-      <main className="mx-auto max-w-6xl px-5 py-6">
-        <Outlet />
+        {open && (
+          <div className="border-b border-slate-200 bg-white">
+            {menu}
+            {foot}
+          </div>
+        )}
+      </div>
+      <main className="min-w-0 flex-1 px-5 py-6 md:px-8 md:py-8">
+        <div className="mx-auto max-w-5xl">
+          <Outlet />
+        </div>
       </main>
     </div>
   )

@@ -5,6 +5,7 @@ import { useAuth } from '../lib/session'
 import type { Project } from '../lib/types'
 import { BUILD_TYPES } from '../lib/modules'
 import { Badge, Button, Notice, Spinner } from '../components/ui'
+import PageHeader from '../components/PageHeader'
 
 export default function ProjectsPage() {
   const { call } = useAuth()
@@ -33,19 +34,22 @@ export default function ProjectsPage() {
 
   return (
     <div>
-      <div className="mb-4 flex items-center justify-between">
-        <h1 className="text-lg font-bold">Projects {!loading && <span className="text-slate-400">({projects.length})</span>}</h1>
-        <div className="flex gap-2">
-          <Button variant="secondary" onClick={() => void load()} busy={loading}>
-            <RefreshCw size={14} /> Refresh
-          </Button>
-          <Link to="/new">
-            <Button>
-              <Plus size={14} /> New project
+      <PageHeader
+        title="Projects"
+        description={loading ? 'Loading' : projects.length + ' client projects'}
+        actions={
+          <>
+            <Button variant="secondary" onClick={() => void load()} busy={loading}>
+              <RefreshCw size={14} /> Refresh
             </Button>
-          </Link>
-        </div>
-      </div>
+            <Link to="/new">
+              <Button>
+                <Plus size={14} /> New project
+              </Button>
+            </Link>
+          </>
+        }
+      />
       {error && <Notice tone="error">{error}</Notice>}
       {loading && projects.length === 0 && <Spinner label="Loading projects" />}
       {!loading && !error && projects.length === 0 && (
