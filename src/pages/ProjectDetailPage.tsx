@@ -1,4 +1,5 @@
 // ProjectDetailPage.tsx (superadmin, src/pages)
+// v0.5.0 | 12/14/2026 8:30 PM PST -- new Newsletter card (needs worker v0.7.1): pick a tag and see its contact count, write subject, preview and body, send a test email, schedule a send (start time, batch size, interval), watch progress, cancel, Run due now, and set the per-project throttle cap.
 // v0.4.0 | 12/14/2026 3:45 PM PST -- two new buttons 'Fill a draft campaign' and 'Fill + schedule trial' (worker v0.6.4 campaign-trial; the trial schedules a REAL batch to the chosen tag if the CRM accepts it).
 // v0.3.0 | 12/14/2026 2:35 PM PST -- new button 'Read a campaign (batch settings)' (worker v0.6.3 campaign-probe, read only).
 // v0.2.0 | 12/14/2026 1:45 PM PST -- Newsletter connection check card: new buttons 'Test audience (read only)' and 'Test audience + tagging' (worker v0.6.0 audience-probe route); results table shows milliseconds per call.
@@ -94,6 +95,7 @@ export default function ProjectDetailPage() {
         onCampaign={campaignId => call<CheckResult>('POST', `/admin/projects/${slug}/newsletter/campaign-probe`, { confirm: true, campaignId })}
         onTrial={(campaignId, tag, schedule) => call<CheckResult>('POST', `/admin/projects/${slug}/newsletter/campaign-trial`, { confirm: true, campaignId, tag, schedule })}
       />
+      <NewsletterCard project={project} />
       <ClientsCard
         project={project}
         users={users}
@@ -362,6 +364,269 @@ function ClientsCard({ project, users, onInvite }: { project: Project; users: Cl
         </tbody>
       </table>
       {users.length === 0 && <p className="mt-2 text-sm text-slate-400">No clients yet.</p>}
+    </Card>
+  )
+}
+
+type NlSend = {
+  id: string
+  status: string
+  subject: string
+  tag: string
+  total: number
+  tagged: number
+  failed: number
+  pending: number
+  batch_size: number
+  interval_min: number
+  next_run_at: number
+  finished_at: number | null
+  note: string | null
+}
+
+function whenText(sec: number | null) {
+  return sec ? new Date(sec * 1000).toLocaleString() : '-'
+}
+
+function NewsletterCard({ project }: { project: Project }) {
+  const { call } = useAuth()
+  const slug = project.slug
+  const q = `?project=${encodeURIComponent(slug)}`
+  const enabled = project.connected && (project.modules || []).includes('newsletter')
+  const [tags, setTags] = useState<string[]>([])
+  const [tag, setTag] = useState('')
+  const [count, setCount] = useState<number | null>(null)
+  const [subject, setSubject] = useState('')
+  const [preview, setPreview] = useState('')
+  const [body, setBody] = useState('')
+  const [fromName, setFromName] = useState('')
+  const [testEmail, setTestEmail] = useState('')
+  const [startAt, setStartAt] = useState('')
+  const [batch, setBatch] = useState(100)
+  const [interval, setIntervalMin] = useState(30)
+  const [capBatch, setCapBatch] = useState(100)
+  const [capInterval, setCapInterval] = useState(30)
+  const [sends, setSends] = useState<NlSend[]>([])
+  const [busy, setBusy] = useState('')
+  const [msg, setMsg] = useState<{ tone: 'ok' | 'error'; text: string } | null>(null)
+
+  const refresh = useCallback(async () => {
+    if (!enabled) return
+    try {
+      const [s, t, c] = await Promise.all([
+        call<{ sends: NlSend[] }>('GET', `/portal/newsletter/sends${q}`),
+        call<{ tags: string[] }>('GET', `/portal/newsletter/tags${q}`),
+        call<{ settings: { batch_size: number; interval_min: number } }>('GET', `/admin/projects/${slug}/newsletter/settings`),
+      ])
+      setSends(s.sends)
+      setTags(t.tags)
+      setCapBatch(c.settings.batch_size)
+      setCapInterval(c.settings.interval_min)
+    } catch (e) {
+      setMsg({ tone: 'error', text: e instanceof Error ? e.message : 'Could not load the newsletter data' })
+    }
+  }, [call, enabled, q, slug])
+
+  useEffect(() => {
+    if (!enabled) return
+    void refresh()
+    const timer = window.setInterval(() => void refresh(), 20000)
+    return () => window.clearInterval(timer)
+  }, [enabled, refresh])
+
+  useEffect(() => {
+    setBatch(capBatch)
+    setIntervalMin(capInterval)
+  }, [capBatch, capInterval])
+
+  const act = async (label: string, fn: () => Promise<string>) => {
+    setBusy(label)
+    setMsg(null)
+    try {
+      setMsg({ tone: 'ok', text: await fn() })
+      await refresh()
+    } catch (e) {
+      setMsg({ tone: 'error', text: e instanceof Error ? e.message : 'That did not work' })
+    } finally {
+      setBusy('')
+    }
+  }
+
+  const pickTag = async (name: string) => {
+    setTag(name)
+    setCount(null)
+    if (!name) return
+    try {
+      const r = await call<{ count: number }>('GET', `/portal/newsletter/audience${q}&tag=${encodeURIComponent(name)}`)
+      setCount(r.count)
+    } catch (e) {
+      setMsg({ tone: 'error', text: e instanceof Error ? e.message : 'Could not count the contacts' })
+    }
+  }
+
+  const sendTest = () =>
+    void act('test', async () => {
+      const r = await call<{ message: string }>('POST', `/portal/newsletter/test${q}`, { email: testEmail.trim(), subject, preview, body, fromName })
+      return r.message
+    })
+
+  const schedule = () => {
+    if (!window.confirm('Send the newsletter with subject ' + subject + ' to ' + (count === null ? 'all' : count) + ' contacts tagged ' + tag + ', ' + batch + ' every ' + interval + ' minutes? This sends REAL emails.')) return
+    void act('schedule', async () => {
+      const r = await call<{ total: number; batches: number; estimated_last_batch_at: number }>('POST', `/portal/newsletter/sends${q}`, {
+        subject,
+        preview,
+        body,
+        tag,
+        fromName,
+        startAt: startAt ? new Date(startAt).toISOString() : undefined,
+        batchSize: batch,
+        intervalMin: interval,
+      })
+      return 'Scheduled: ' + r.total + ' contacts in ' + r.batches + ' batch(es). Last batch about ' + whenText(r.estimated_last_batch_at) + '.'
+    })
+  }
+
+  const runDue = () =>
+    void act('due', async () => {
+      const r = await call<{ results: unknown[] }>('POST', '/admin/newsletter/run-due')
+      return r.results.length === 0 ? 'Nothing was due.' : 'Ran: ' + JSON.stringify(r.results)
+    })
+
+  const cancel = (id: string) => {
+    if (!window.confirm('Cancel this send? Contacts already tagged have already been emailed.')) return
+    void act('cancel', async () => {
+      await call('POST', `/portal/newsletter/sends/${id}/cancel${q}`)
+      return 'Cancelled.'
+    })
+  }
+
+  const saveCap = () =>
+    void act('cap', async () => {
+      await call('PUT', `/admin/projects/${slug}/newsletter/settings`, { batchSize: capBatch, intervalMin: capInterval })
+      return 'Throttle cap saved.'
+    })
+
+  if (!enabled) {
+    return (
+      <Card title="Newsletter">
+        <p className="text-sm text-slate-400">Save the CRM token and switch on the Newsletter module first.</p>
+      </Card>
+    )
+  }
+
+  const ready = subject.trim() !== '' && body.trim() !== ''
+
+  return (
+    <Card title="Newsletter">
+      {msg && <Notice tone={msg.tone}>{msg.text}</Notice>}
+      <div className="grid gap-4 sm:grid-cols-2">
+        <Field label="Audience tag" hint={count === null ? 'Pick one of the project tags' : count + ' contacts carry this tag'}>
+          <select className={inputClass} value={tag} onChange={e => void pickTag(e.target.value)}>
+            <option value="">Choose a tag</option>
+            {tags.map(t => (
+              <option key={t} value={t}>
+                {t}
+              </option>
+            ))}
+          </select>
+        </Field>
+        <Field label="Sender name" hint="Leave empty to use the business name">
+          <input className={inputClass} value={fromName} onChange={e => setFromName(e.target.value)} />
+        </Field>
+      </div>
+      <Field label="Subject">
+        <input className={inputClass} value={subject} onChange={e => setSubject(e.target.value)} />
+      </Field>
+      <Field label="Preview text">
+        <input className={inputClass} value={preview} onChange={e => setPreview(e.target.value)} />
+      </Field>
+      <Field label="Email body (HTML)">
+        <textarea className={inputClass + ' font-mono'} rows={10} value={body} onChange={e => setBody(e.target.value)} />
+      </Field>
+      <div className="mb-4 flex flex-wrap items-end gap-2">
+        <Field label="Send a test to one contact (email must exist in the CRM)">
+          <input className={inputClass} type="email" value={testEmail} onChange={e => setTestEmail(e.target.value)} />
+        </Field>
+        <Button onClick={sendTest} busy={busy === 'test'} disabled={!ready || testEmail.trim() === ''}>
+          Send test
+        </Button>
+      </div>
+      <div className="grid gap-4 sm:grid-cols-3">
+        <Field label="Start at" hint="Empty means now">
+          <input className={inputClass} type="datetime-local" value={startAt} onChange={e => setStartAt(e.target.value)} />
+        </Field>
+        <Field label="Contacts per batch" hint={'Cap ' + capBatch}>
+          <input className={inputClass} type="number" min={1} max={capBatch} value={batch} onChange={e => setBatch(Number(e.target.value))} />
+        </Field>
+        <Field label="Minutes between batches" hint={'At least ' + capInterval + ', multiples of 5'}>
+          <input className={inputClass} type="number" min={capInterval} step={5} value={interval} onChange={e => setIntervalMin(Number(e.target.value))} />
+        </Field>
+      </div>
+      <div className="mb-4 flex flex-wrap gap-2">
+        <Button onClick={schedule} busy={busy === 'schedule'} disabled={!ready || tag === ''}>
+          Schedule send
+        </Button>
+        <Button onClick={runDue} busy={busy === 'due'}>
+          Run due now
+        </Button>
+      </div>
+      <h3 className="mb-1 text-sm font-semibold">Sends</h3>
+      {sends.length === 0 ? (
+        <p className="mb-4 text-sm text-slate-400">No sends yet.</p>
+      ) : (
+        <div className="mb-4 overflow-x-auto">
+          <table className="w-full text-xs">
+            <thead>
+              <tr className="text-left text-slate-400">
+                <th className="py-1 pr-3">Status</th>
+                <th className="py-1 pr-3">Subject</th>
+                <th className="py-1 pr-3">Tag</th>
+                <th className="py-1 pr-3">Sent / total</th>
+                <th className="py-1 pr-3">Failed</th>
+                <th className="py-1 pr-3">Next batch</th>
+                <th className="py-1"></th>
+              </tr>
+            </thead>
+            <tbody>
+              {sends.map(s => (
+                <tr key={s.id} className="border-t border-slate-100 align-top">
+                  <td className="py-1 pr-3">
+                    <Badge tone={s.status === 'done' ? 'green' : s.status === 'failed' || s.status === 'cancelled' ? 'red' : 'amber'}>{s.status}</Badge>
+                  </td>
+                  <td className="py-1 pr-3">{s.subject}</td>
+                  <td className="py-1 pr-3">{s.tag}</td>
+                  <td className="py-1 pr-3">
+                    {s.tagged} / {s.total}
+                  </td>
+                  <td className="py-1 pr-3">{s.failed}</td>
+                  <td className="py-1 pr-3">{s.status === 'sending' || s.status === 'scheduled' ? whenText(s.next_run_at) : whenText(s.finished_at)}</td>
+                  <td className="py-1">
+                    {(s.status === 'sending' || s.status === 'scheduled') && (
+                      <Button variant="danger" onClick={() => cancel(s.id)}>
+                        Cancel
+                      </Button>
+                    )}
+                    {s.note && <div className="text-slate-400">{s.note}</div>}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+      <h3 className="mb-1 text-sm font-semibold">Throttle cap for this project</h3>
+      <div className="flex flex-wrap items-end gap-2">
+        <Field label="Max contacts per batch (1-400)">
+          <input className={inputClass} type="number" min={1} max={400} value={capBatch} onChange={e => setCapBatch(Number(e.target.value))} />
+        </Field>
+        <Field label="Min minutes between batches">
+          <input className={inputClass} type="number" min={5} step={5} value={capInterval} onChange={e => setCapInterval(Number(e.target.value))} />
+        </Field>
+        <Button onClick={saveCap} busy={busy === 'cap'}>
+          Save cap
+        </Button>
+      </div>
     </Card>
   )
 }
