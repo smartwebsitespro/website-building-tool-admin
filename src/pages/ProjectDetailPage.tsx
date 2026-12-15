@@ -1,4 +1,5 @@
 // ProjectDetailPage.tsx (superadmin, src/pages)
+// v0.7.0 | 12/14/2026 10:30 PM PST -- Overview card: upload the client logo from your computer (saved on the media address under the project's CRM location id, then set as the project logo).
 // v0.6.0 | 12/14/2026 10:10 PM PST -- Newsletter card: body is now a visual (WYSIWYG) editor with an HTML switch, and a 'Test run (nobody is emailed)' option for big-list and interval tests (needs worker v0.7.2); Overview card gets the client logo address; back links go to /projects (new sidebar layout).
 // v0.5.0 | 12/14/2026 8:30 PM PST -- new Newsletter card (needs worker v0.7.1): pick a tag and see its contact count, write subject, preview and body, send a test email, schedule a send (start time, batch size, interval), watch progress, cancel, Run due now, and set the per-project throttle cap.
 // v0.4.0 | 12/14/2026 3:45 PM PST -- two new buttons 'Fill a draft campaign' and 'Fill + schedule trial' (worker v0.6.4 campaign-trial; the trial schedules a REAL batch to the chosen tag if the CRM accepts it).
@@ -13,6 +14,7 @@ import type { AuditEntry, BuildType, CheckResult, ClientUser, Invite, Project } 
 import { BUILD_TYPES, MODULES, moduleAllowed } from '../lib/modules'
 import { Badge, Button, Card, Field, Notice, Spinner, formatTime, inputClass } from '../components/ui'
 import RichEditor from '../components/RichEditor'
+import { uploadImage } from '../lib/upload'
 
 export default function ProjectDetailPage() {
   const { slug = '' } = useParams()
@@ -138,6 +140,8 @@ export default function ProjectDetailPage() {
 }
 
 function OverviewCard({ project, onSave }: { project: Project; onSave: (body: Record<string, unknown>, okText: string) => Promise<void> }) {
+  const { token } = useAuth()
+  const [uploading, setUploading] = useState(false)
   const [name, setName] = useState(project.name)
   const [build, setBuild] = useState<BuildType>(project.build_type)
   const [locationId, setLocationId] = useState(project.location_id ?? '')
@@ -156,6 +160,19 @@ function OverviewCard({ project, onSave }: { project: Project; onSave: (body: Re
     setStatus(project.status)
     setCanReplace(project.client_can_replace_pit)
   }, [project])
+
+  const uploadLogo = async (f: File) => {
+    setUploading(true)
+    try {
+      const url = await uploadImage(token, project.slug, f)
+      setLogoUrl(url)
+      await onSave({ logo_url: url }, 'Logo uploaded and saved.')
+    } catch (e) {
+      window.alert(e instanceof Error ? e.message : 'The upload did not work')
+    } finally {
+      setUploading(false)
+    }
+  }
 
   const save = async () => {
     setBusy(true)
@@ -190,6 +207,21 @@ function OverviewCard({ project, onSave }: { project: Project; onSave: (body: Re
         <Field label="Client logo address" hint="The https address of the logo shown top left in the client portal">
           <input className={inputClass} value={logoUrl} onChange={e => setLogoUrl(e.target.value)} placeholder="https://" />
         </Field>
+        <div className="mb-3 sm:col-span-2">
+          <span className="mb-1 block text-xs font-semibold text-slate-600">Or upload the logo (PNG, JPG, WEBP, GIF or SVG, up to 2 MB)</span>
+          <input
+            type="file"
+            accept="image/png,image/jpeg,image/webp,image/gif,image/svg+xml"
+            disabled={uploading}
+            className="text-sm"
+            onChange={e => {
+              const f = e.target.files && e.target.files[0] ? e.target.files[0] : null
+              e.target.value = ''
+              if (f) void uploadLogo(f)
+            }}
+          />
+          {uploading && <span className="ml-2 text-xs text-slate-400">Uploading...</span>}
+        </div>
         <Field label="Status">
           <select className={inputClass} value={status} onChange={e => setStatus(e.target.value as Project['status'])}>
             <option value="active">active</option>

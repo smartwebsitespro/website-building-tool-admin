@@ -1,21 +1,40 @@
 // Layout.tsx (admin app, src/components)
+// v0.3.0 | 12/14/2026 10:30 PM PST -- shows the platform logo from Settings top left (the name when there is none) and adds the Settings link.
 // v0.2.0 | 12/14/2026 10:00 PM PST -- sidebar layout: Website Building Tool logo top left, links Dashboard, Projects and New project, Sign out at the bottom; on phones it becomes a top bar with a menu button. Projects stays highlighted on a project page.
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Link, NavLink, Outlet, useLocation } from 'react-router-dom'
-import { Layers, LayoutDashboard, LogOut, Menu, Plus, X } from 'lucide-react'
+import { Layers, LayoutDashboard, LogOut, Menu, Plus, Settings, X } from 'lucide-react'
 import { useAuth } from '../lib/session'
 
 const linkClass = (active: boolean) =>
   `flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-medium ${active ? 'bg-indigo-50 text-indigo-700' : 'text-slate-600 hover:bg-slate-100'}`
 
 export default function Layout() {
-  const { signOut } = useAuth()
+  const { signOut, call } = useAuth()
   const { pathname } = useLocation()
   const [open, setOpen] = useState(false)
+  const [logoUrl, setLogoUrl] = useState('')
+
+  useEffect(() => {
+    const load = () => {
+      call<{ settings: { platform_logo_url: string | null } }>('GET', '/admin/settings')
+        .then(r => setLogoUrl(r.settings.platform_logo_url || ''))
+        .catch(() => setLogoUrl(''))
+    }
+    load()
+    window.addEventListener('wbt-logo-changed', load)
+    return () => window.removeEventListener('wbt-logo-changed', load)
+  }, [call])
 
   const logo = (
     <Link to="/" className="flex items-center gap-2 text-sm font-bold text-slate-900" onClick={() => setOpen(false)}>
-      <Layers size={20} className="text-indigo-600" /> Website Building Tool
+      {logoUrl ? (
+        <img src={logoUrl} alt="Website Building Tool" className="max-h-10 max-w-[180px] object-contain" />
+      ) : (
+        <>
+          <Layers size={20} className="text-indigo-600" /> Website Building Tool
+        </>
+      )}
     </Link>
   )
 
@@ -29,6 +48,9 @@ export default function Layout() {
       </NavLink>
       <NavLink to="/new" className={({ isActive }) => linkClass(isActive)} onClick={() => setOpen(false)}>
         <Plus size={16} /> New project
+      </NavLink>
+      <NavLink to="/settings" className={({ isActive }) => linkClass(isActive)} onClick={() => setOpen(false)}>
+        <Settings size={16} /> Settings
       </NavLink>
     </nav>
   )
