@@ -1,4 +1,5 @@
 // WooCard.tsx (superadmin, src/components)
+// v0.2.0 | 12/16/2026 9:17 PM PST -- new 'Read/write key' box (needs worker v0.8.1): a second store key, kept separate, that lets the client portal's Store tool change price and stock. Save or remove it here.
 // v0.1.0 | 12/16/2026 8:32 PM PST -- WooCommerce sync and monitor card for a project (needs worker v0.8.0). Connect the store (key and secret are sent once and never shown again), test it (read only), create the order alerts in the store, check and set up the CRM contact fields, check one order without writing anything, switch between Watch only and Sync, run the monitor, see alerts and recent orders.
 import { useCallback, useEffect, useState } from 'react'
 import { useAuth } from '../lib/session'
@@ -19,6 +20,7 @@ interface Woo {
   hook_url?: string
   hooks_created?: number
   fields_ready?: boolean
+  write_key?: boolean
   last_test_at?: number | null
   last_test_ok?: boolean | null
   last_test_note?: string | null
@@ -69,6 +71,8 @@ export default function WooCard({ project }: { project: Project }) {
   const [storeUrl, setStoreUrl] = useState('')
   const [ck, setCk] = useState('')
   const [cs, setCs] = useState('')
+  const [wk, setWk] = useState('')
+  const [ws, setWs] = useState('')
   const [cutoff, setCutoff] = useState('2026-12-11')
   const [orderId, setOrderId] = useState('')
   const [lim, setLim] = useState<Thresholds>({ not_exported_hours: 12, not_shipped_hours: 72, failed_per_hour: 10 })
@@ -121,6 +125,22 @@ export default function WooCard({ project }: { project: Project }) {
       setCs('')
       setNotice({ tone: 'ok', text: 'Store connection saved. The key and secret are stored encrypted and cannot be read back.' })
     })
+
+  const saveWriteKey = () =>
+    act('wkey', async () => {
+      await call('PUT', base + '/write-key', { consumer_key: wk, consumer_secret: ws })
+      setWk('')
+      setWs('')
+      setNotice({ tone: 'ok', text: 'Read/write key saved (encrypted). The portal Store tool can now change price and stock.' })
+    })
+
+  const removeWriteKey = () => {
+    if (!window.confirm('Remove the read/write key? The portal Store tool will stop being able to edit products.')) return
+    return act('wkeyoff', async () => {
+      await call('PUT', base + '/write-key', { remove: true })
+      setNotice({ tone: 'ok', text: 'Read/write key removed.' })
+    })
+  }
 
   const testStore = () =>
     act('test', async () => {
@@ -228,6 +248,25 @@ export default function WooCard({ project }: { project: Project }) {
         <Button busy={busy === 'save'} onClick={saveConnection}>Save connection</Button>
         {connected && <Button variant="secondary" busy={busy === 'test'} onClick={testStore}>Test the store (read only)</Button>}
       </div>
+      {connected && (
+        <div className="mb-5 rounded-lg border border-slate-200 bg-slate-50 p-3">
+          <div className="mb-2 flex items-center gap-2 text-xs font-semibold text-slate-600">
+            Read/write key for the portal Store tool (price and stock edits) {woo.write_key ? <Badge tone="green">saved</Badge> : <Badge tone="slate">not set</Badge>}
+          </div>
+          <div className="grid gap-x-4 sm:grid-cols-2">
+            <Field label="Read/write key" hint="Starts with ck_. Make it a different key from the read-only one.">
+              <input className={inputClass} type="password" autoComplete="off" value={wk} onChange={e => setWk(e.target.value)} />
+            </Field>
+            <Field label="Read/write secret" hint="Starts with cs_">
+              <input className={inputClass} type="password" autoComplete="off" value={ws} onChange={e => setWs(e.target.value)} />
+            </Field>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            <Button variant="secondary" busy={busy === 'wkey'} disabled={!wk || !ws} onClick={saveWriteKey}>Save read/write key</Button>
+            {woo.write_key && <Button variant="danger" busy={busy === 'wkeyoff'} onClick={removeWriteKey}>Remove it</Button>}
+          </div>
+        </div>
+      )}
 
       {connected && (
         <>
