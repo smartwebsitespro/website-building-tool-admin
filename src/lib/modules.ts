@@ -1,4 +1,4 @@
-// modules.ts (admin app, src/lib) | v1.1.0 | 12/17/2026 12:05 AM PST -- adds the Reviews tool to the tick list (the Document library and Store were already here). Add every new tool here too, or it cannot be switched on for a project.
+// modules.ts (admin app, src/lib) | v1.2.0 | 12/17/2026 2:35 AM PST -- adds the Connections tool to the tick list (v1.1.0 added Reviews). Add every new tool here too, or it cannot be switched on for a project.
 import type { BuildType } from './types'
 
 export interface ModuleInfo {
@@ -22,6 +22,7 @@ export const MODULES: ModuleInfo[] = [
   { id: 'documents', label: 'Document library', description: 'Files and downloads for visitors', builds: ['worker', 'wordpress', 'woocommerce'] },
   { id: 'reviews', label: 'Reviews (review requests)', description: 'Review link, automatic review requests and who has reviewed', builds: ['worker', 'wordpress', 'woocommerce'] },
   { id: 'store', label: 'Store', description: 'Products and orders', builds: ['worker', 'woocommerce'] },
+  { id: 'connections', label: 'Connections', description: 'See which Google, Facebook, social and payment accounts are linked', builds: ['worker', 'wordpress', 'woocommerce'] },
 ]
 
 export function moduleAllowed(id: string, build: BuildType): boolean {
