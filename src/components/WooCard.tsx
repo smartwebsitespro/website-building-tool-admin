@@ -1,4 +1,5 @@
 // WooCard.tsx (superadmin, src/components)
+// v0.3.0 | 12/16/2026 9:52 PM PST -- new 'Website traffic (Cloudflare)' box (needs worker v0.8.3): API token and zone id (and optionally the account id and Web Analytics site tag for real-visitor numbers), a test button, and remove.
 // v0.2.0 | 12/16/2026 9:17 PM PST -- new 'Read/write key' box (needs worker v0.8.1): a second store key, kept separate, that lets the client portal's Store tool change price and stock. Save or remove it here.
 // v0.1.0 | 12/16/2026 8:32 PM PST -- WooCommerce sync and monitor card for a project (needs worker v0.8.0). Connect the store (key and secret are sent once and never shown again), test it (read only), create the order alerts in the store, check and set up the CRM contact fields, check one order without writing anything, switch between Watch only and Sync, run the monitor, see alerts and recent orders.
 import { useCallback, useEffect, useState } from 'react'
@@ -21,6 +22,8 @@ interface Woo {
   hooks_created?: number
   fields_ready?: boolean
   write_key?: boolean
+  traffic?: boolean
+  traffic_people?: boolean
   last_test_at?: number | null
   last_test_ok?: boolean | null
   last_test_note?: string | null
@@ -73,6 +76,10 @@ export default function WooCard({ project }: { project: Project }) {
   const [cs, setCs] = useState('')
   const [wk, setWk] = useState('')
   const [ws, setWs] = useState('')
+  const [cfTok, setCfTok] = useState('')
+  const [cfZone, setCfZone] = useState('')
+  const [cfAcc, setCfAcc] = useState('')
+  const [cfSite, setCfSite] = useState('')
   const [cutoff, setCutoff] = useState('2026-12-11')
   const [orderId, setOrderId] = useState('')
   const [lim, setLim] = useState<Thresholds>({ not_exported_hours: 12, not_shipped_hours: 72, failed_per_hour: 10 })
@@ -125,6 +132,30 @@ export default function WooCard({ project }: { project: Project }) {
       setCs('')
       setNotice({ tone: 'ok', text: 'Store connection saved. The key and secret are stored encrypted and cannot be read back.' })
     })
+
+  const saveTraffic = () =>
+    act('cfsave', async () => {
+      await call('PUT', base + '/traffic', { api_token: cfTok, zone_id: cfZone, account_id: cfAcc, site_tag: cfSite })
+      setCfTok('')
+      setNotice({ tone: 'ok', text: 'Cloudflare details saved (the token is encrypted). Use the test button to check them.' })
+    })
+
+  const testTraffic = () =>
+    act('cftest', async () => {
+      const r = await call<{ zone: { ok: boolean; days?: number; message?: string }; people: { ok: boolean; days?: number; message?: string } | null }>('POST', base + '/traffic-test', {})
+      return [
+        r.zone.ok ? 'All-traffic numbers work.' : 'All-traffic numbers failed: ' + (r.zone.message ?? ''),
+        r.people === null ? 'Real-visitor numbers are not set up (optional).' : r.people.ok ? 'Real-visitor numbers work.' : 'Real-visitor numbers failed: ' + (r.people.message ?? ''),
+      ]
+    })
+
+  const removeTraffic = () => {
+    if (!window.confirm('Remove the saved Cloudflare details? The Website traffic tab will stop showing numbers.')) return
+    return act('cfoff', async () => {
+      await call('PUT', base + '/traffic', { remove: true })
+      setNotice({ tone: 'ok', text: 'Cloudflare details removed.' })
+    })
+  }
 
   const saveWriteKey = () =>
     act('wkey', async () => {
@@ -270,6 +301,24 @@ export default function WooCard({ project }: { project: Project }) {
 
       {connected && (
         <>
+          <div className="mb-5 rounded-lg border border-slate-200 bg-slate-50 p-3">
+            <div className="mb-2 flex items-center gap-2 text-xs font-semibold text-slate-600">
+              Website traffic (Cloudflare) {woo.traffic ? <Badge tone="green">saved</Badge> : <Badge tone="slate">not set</Badge>} {woo.traffic_people && <Badge tone="blue">real visitors on</Badge>}
+            </div>
+            <p className="mb-2 text-xs text-slate-500">Token: a Cloudflare API token with Analytics Read on the site. Zone id: on the site's overview page. The last two are optional and add real-visitor numbers from Cloudflare Web Analytics.</p>
+            <div className="grid gap-x-4 sm:grid-cols-2">
+              <Field label="API token"><input className={inputClass} type="password" autoComplete="off" value={cfTok} onChange={e => setCfTok(e.target.value)} /></Field>
+              <Field label="Zone id"><input className={inputClass} value={cfZone} onChange={e => setCfZone(e.target.value)} placeholder="32 letters and numbers" /></Field>
+              <Field label="Account id (optional)"><input className={inputClass} value={cfAcc} onChange={e => setCfAcc(e.target.value)} placeholder="32 letters and numbers" /></Field>
+              <Field label="Web Analytics site tag (optional)"><input className={inputClass} value={cfSite} onChange={e => setCfSite(e.target.value)} placeholder="32 letters and numbers" /></Field>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              <Button variant="secondary" busy={busy === 'cfsave'} disabled={!cfTok || !cfZone} onClick={saveTraffic}>Save Cloudflare details</Button>
+              {woo.traffic && <Button variant="secondary" busy={busy === 'cftest'} onClick={testTraffic}>Test it</Button>}
+              {woo.traffic && <Button variant="danger" busy={busy === 'cfoff'} onClick={removeTraffic}>Remove</Button>}
+            </div>
+          </div>
+
           <h3 className="mb-2 text-xs font-bold uppercase tracking-wide text-slate-500">2. Order alerts from the store</h3>
           <p className="mb-2 text-sm text-slate-600">
             {woo.hooks_created ? `${woo.hooks_created} order alert(s) created.` : 'No order alerts created yet.'} Receiver address: <code className="text-xs">{woo.hook_url}</code>. Alerts received in the last 24 hours: <b>{woo.alerts_received_24h ?? 0}</b>.
