@@ -1,4 +1,5 @@
 // WooCard.tsx (superadmin, src/components)
+// v0.4.0 | 12/16/2026 10:22 PM PST -- 'Find my ids' button in the Website traffic box (needs worker v0.8.4): paste only the API token and it fills in the zone id, account id and Web Analytics site tag.
 // v0.3.0 | 12/16/2026 9:52 PM PST -- new 'Website traffic (Cloudflare)' box (needs worker v0.8.3): API token and zone id (and optionally the account id and Web Analytics site tag for real-visitor numbers), a test button, and remove.
 // v0.2.0 | 12/16/2026 9:17 PM PST -- new 'Read/write key' box (needs worker v0.8.1): a second store key, kept separate, that lets the client portal's Store tool change price and stock. Save or remove it here.
 // v0.1.0 | 12/16/2026 8:32 PM PST -- WooCommerce sync and monitor card for a project (needs worker v0.8.0). Connect the store (key and secret are sent once and never shown again), test it (read only), create the order alerts in the store, check and set up the CRM contact fields, check one order without writing anything, switch between Watch only and Sync, run the monitor, see alerts and recent orders.
@@ -131,6 +132,21 @@ export default function WooCard({ project }: { project: Project }) {
       setCk('')
       setCs('')
       setNotice({ tone: 'ok', text: 'Store connection saved. The key and secret are stored encrypted and cannot be read back.' })
+    })
+
+  const findIds = () =>
+    act('cffind', async () => {
+      const r = await call<{ zone: { id: string; name: string; account_id: string | null } | null; site: string | null; message: string | null; sites_message: string | null }>('POST', base + '/traffic-find', { api_token: cfTok })
+      if (r.zone) {
+        setCfZone(r.zone.id)
+        if (r.zone.account_id) setCfAcc(r.zone.account_id)
+      }
+      if (r.site) setCfSite(r.site)
+      return [
+        r.zone ? 'Found ' + r.zone.name + ' and filled in the zone id and account id.' : r.message ?? 'No matching site was found.',
+        r.site ? 'Found the Web Analytics site tag.' : r.sites_message ?? '',
+        r.zone ? 'Now press Save Cloudflare details.' : '',
+      ].filter(Boolean)
     })
 
   const saveTraffic = () =>
@@ -305,7 +321,7 @@ export default function WooCard({ project }: { project: Project }) {
             <div className="mb-2 flex items-center gap-2 text-xs font-semibold text-slate-600">
               Website traffic (Cloudflare) {woo.traffic ? <Badge tone="green">saved</Badge> : <Badge tone="slate">not set</Badge>} {woo.traffic_people && <Badge tone="blue">real visitors on</Badge>}
             </div>
-            <p className="mb-2 text-xs text-slate-500">Token: a Cloudflare API token with Analytics Read on the site. Zone id: on the site's overview page. The last two are optional and add real-visitor numbers from Cloudflare Web Analytics.</p>
+            <p className="mb-2 text-xs text-slate-500">Paste the API token, then press Find my ids. It fills in the zone id, account id and Web Analytics site tag for you (the last two are optional and add real-visitor numbers). Then press Save.</p>
             <div className="grid gap-x-4 sm:grid-cols-2">
               <Field label="API token"><input className={inputClass} type="password" autoComplete="off" value={cfTok} onChange={e => setCfTok(e.target.value)} /></Field>
               <Field label="Zone id"><input className={inputClass} value={cfZone} onChange={e => setCfZone(e.target.value)} placeholder="32 letters and numbers" /></Field>
@@ -313,6 +329,7 @@ export default function WooCard({ project }: { project: Project }) {
               <Field label="Web Analytics site tag (optional)"><input className={inputClass} value={cfSite} onChange={e => setCfSite(e.target.value)} placeholder="32 letters and numbers" /></Field>
             </div>
             <div className="flex flex-wrap gap-2">
+              <Button variant="secondary" busy={busy === 'cffind'} disabled={!cfTok && !woo.traffic} onClick={findIds}>Find my ids</Button>
               <Button variant="secondary" busy={busy === 'cfsave'} disabled={!cfTok || !cfZone} onClick={saveTraffic}>Save Cloudflare details</Button>
               {woo.traffic && <Button variant="secondary" busy={busy === 'cftest'} onClick={testTraffic}>Test it</Button>}
               {woo.traffic && <Button variant="danger" busy={busy === 'cfoff'} onClick={removeTraffic}>Remove</Button>}
