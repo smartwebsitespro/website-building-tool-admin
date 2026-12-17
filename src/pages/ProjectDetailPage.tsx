@@ -1,4 +1,5 @@
 // ProjectDetailPage.tsx (superadmin, src/pages)
+// v0.8.0 | 12/16/2026 8:33 PM PST -- WooCommerce projects show the new 'WooCommerce sync and monitor' card (components/WooCard.tsx, needs worker v0.8.0) under the Newsletter card. No other change.
 // v0.7.0 | 12/14/2026 10:30 PM PST -- Overview card: upload the client logo from your computer (saved on the media address under the project's CRM location id, then set as the project logo).
 // v0.6.0 | 12/14/2026 10:10 PM PST -- Newsletter card: body is now a visual (WYSIWYG) editor with an HTML switch, and a 'Test run (nobody is emailed)' option for big-list and interval tests (needs worker v0.7.2); Overview card gets the client logo address; back links go to /projects (new sidebar layout).
 // v0.5.0 | 12/14/2026 8:30 PM PST -- new Newsletter card (needs worker v0.7.1): pick a tag and see its contact count, write subject, preview and body, send a test email, schedule a send (start time, batch size, interval), watch progress, cancel, Run due now, and set the per-project throttle cap.
@@ -14,6 +15,7 @@ import type { AuditEntry, BuildType, CheckResult, ClientUser, Invite, Project } 
 import { BUILD_TYPES, MODULES, moduleAllowed } from '../lib/modules'
 import { Badge, Button, Card, Field, Notice, Spinner, formatTime, inputClass } from '../components/ui'
 import RichEditor from '../components/RichEditor'
+import WooCard from '../components/WooCard'
 import { uploadImage } from '../lib/upload'
 
 export default function ProjectDetailPage() {
@@ -100,6 +102,7 @@ export default function ProjectDetailPage() {
         onTrial={(campaignId, tag, schedule) => call<CheckResult>('POST', `/admin/projects/${slug}/newsletter/campaign-trial`, { confirm: true, campaignId, tag, schedule })}
       />
       <NewsletterCard project={project} />
+      {project.build_type === 'woocommerce' && <WooCard project={project} />}
       <ClientsCard
         project={project}
         users={users}
